@@ -7,3 +7,6 @@ traxctor_routeline,트렉터운행계획,shp,data/uploads/b0eb2d79_6b5b_4c53_9a3
 testpos,tractor,postgis,,EPSG:4326,carbonconn,public,TB_TractorPos,Mov_Geom,,#0055cc,#c10b0b,0.25,5000,,true
 coarsedem_sample,coarseraster,raster,data/uploads/7657b64b_cf11_4225_9543_9a9c94307805/coarse_dem.tif,EPSG:32752,,,,,,#0055cc,#66aaff,0.25,5000,,true
 refine_dem,refinedem,raster,data/uploads/147eacd6_6be3_4b4e_8df9_c5b8bfad3aa4/refined_dem.tif,EPSG:5186,,,,,,#0055cc,#66aaff,0.25,5000,,true
+farmmap,farm,postgis,,EPSG:5179,carbonconn,public,TB_FarmMap,Feature_Geom,,#0055cc,#66aaff,0.25,5000,,true
+testraster,raster,raster,data/uploads/7c395643_55bd_4341_a012_37e92422b1a4/ERDAS_S_DTM_5m_dem_alg_deep.tif,EPSg:32625,,,,,,#0055cc,#66aaff,0.25,5000,,true
+sample_dem11,셈플,raster,data/uploads/62d1d100_2f7c_4110_8265_fae055a703d3/ERDAS_S_DTM_5m_dem_alg_deep.tif,EPSg:32625,,,,,,#0055cc,#66aaff,0.25,5000,,true

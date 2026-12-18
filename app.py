@@ -170,7 +170,7 @@ auth_page=localized_auth_page
 
 @app.middleware('http')
 async def admin_security(request:Request,call_next):
- protected=request.url.path.startswith('/admin/layers') or request.url.path.startswith('/api/layers') or request.url.path.startswith('/api/layer-files') or request.url.path.startswith('/api/transform') or request.url.path.startswith('/api/wps') or request.url.path.startswith('/api/postgis')
+ protected=request.url.path.startswith('/admin/layers') or request.url.path.startswith('/api/layers') or request.url.path.startswith('/api/layer-files') or request.url.path.startswith('/api/transform') or request.url.path.startswith('/api/wps') or request.url.path.startswith('/api/postgis') or request.url.path.startswith('/api/pytorch')
  if not protected:return await call_next(request)
  if not ADMIN_AUTH.is_configured():
   if request.url.path.startswith('/admin/'):return Response(status_code=303,headers={'Location':'/admin/setup'})
@@ -367,8 +367,9 @@ def wms_layer_capability(layer):
           f'<BoundingBox CRS="EPSG:4326" minx="{south}" miny="{west}" maxx="{north}" maxy="{east}"/>')
  except Exception:
   pass
+ dimension=PYTORCH_ROUTER.dimension_xml(layer) if layer.get('type')=='raster' else ''
  return (f'<Layer queryable="1"><Name>{name}</Name><Title>{title}</Title>'
-         f'<CRS>EPSG:4326</CRS><CRS>EPSG:3857</CRS>{extent}'
+         f'<CRS>EPSG:4326</CRS><CRS>EPSG:3857</CRS>{extent}{dimension}'
          f'<Style><Name>default</Name><Title>Default style</Title></Style></Layer>')
 def wfs_feature_type_capability(layer):
  name=html.escape(layer['name']);title=html.escape(layer['title'])
@@ -438,8 +439,8 @@ def render_cached(layer,b,crs,w,h):
  modified=source.stat().st_mtime_ns if source.exists() else 0
  sld=BASE/layer['sld_path'] if layer.get('sld_path') else None
  sld_modified=sld.stat().st_mtime_ns if sld and sld.exists() else 0
- style_signature=json.dumps({'style':layer.get('style',{}),'cql_filter':layer.get('_cql_filter','')},sort_keys=True,ensure_ascii=False)
- key=(RENDER_CACHE_VERSION,layer['name'],tuple(b),crs,w,h,modified,sld_modified,style_signature)
+ style_signature=json.dumps({'style':layer.get('style',{}),'cql_filter':layer.get('_cql_filter',''),'colormap':layer.get('_sld_colormap',[])},sort_keys=True,ensure_ascii=False)
+ key=(RENDER_CACHE_VERSION,layer['name'],layer.get('path',''),tuple(b),crs,w,h,modified,sld_modified,style_signature)
  disk_key=hashlib.sha256(repr(key).encode('utf-8')).hexdigest()
  disk_path=RENDER_DISK_CACHE/f'{disk_key}.png'
  now=time.monotonic()
@@ -473,16 +474,17 @@ def tms_tile_bounds(z,x,tms_y):
 @app.get('/')
 def root(): return {'project':'Project Neunggureongi v1 + PostGIS','services':['WMS','WFS','WCS','WPS','TMS'],'formats':['GeoTIFF','SHP','DXF','GeoPackage','PostGIS'],'dwg':False,'layer_admin':'/admin/layers','postgis':'/api/postgis/health','docs':'/docs'}
 @app.get('/tms/{layer_name}/{z}/{x}/{y}.png')
-def tms_tile(layer_name:str,z:int,x:int,y:int):
+def tms_tile(layer_name:str,z:int,x:int,y:int,r:Request):
  try:
-  image=render_cached(get_layer(layer_name),tms_tile_bounds(z,x,y),'EPSG:3857',256,256)
+  layer=PYTORCH_ROUTER.resolve_dimension(get_layer(layer_name),{k.upper():v for k,v in r.query_params.items()})
+  image=render_cached(layer,tms_tile_bounds(z,x,y),'EPSG:3857',256,256)
   return Response(image,media_type='image/png',headers={'Cache-Control':'public, max-age=300'})
  except Exception as e:return JSONResponse({'error':str(e)},status_code=400)
 @app.get('/tiles/{layer_name}/{z}/{x}/{y}.png')
-def leaflet_tms_tile(layer_name:str,z:int,x:int,y:int):
+def leaflet_tms_tile(layer_name:str,z:int,x:int,y:int,r:Request):
  try:
   if not 0<=z<=22:raise ValueError('Zoom must be between 0 and 22')
-  return tms_tile(layer_name,z,x,(1<<z)-1-y)
+  return tms_tile(layer_name,z,x,(1<<z)-1-y,r)
  except Exception as e:return JSONResponse({'error':str(e)},status_code=400)
 @app.get('/wms')
 def wms(r:Request):
@@ -490,13 +492,13 @@ def wms(r:Request):
  if op=='GETCAPABILITIES': return xml(caps('WMS',str(r.url_for('wms'))))
  if op=='GETMAP':
   try:
-   layer=get_layer(qv(q,'LAYERS').split(',')[0]);cql_filter=qv(q,'CQL_FILTER','')
+   layer=PYTORCH_ROUTER.resolve_dimension(get_layer(qv(q,'LAYERS').split(',')[0]),q);cql_filter=qv(q,'CQL_FILTER','')
    if cql_filter and layer['type']!='raster':layer={**layer,'_cql_filter':cql_filter}
    return Response(render_cached(layer,wms_bbox(q),qv(q,'CRS') or qv(q,'SRS'),int(qv(q,'WIDTH')),int(qv(q,'HEIGHT'))),media_type='image/png',headers={'Cache-Control':'public, max-age=60'})
   except Exception as e:return xml(f'<ServiceException>{html.escape(str(e))}</ServiceException>',400)
  if op=='GETFEATUREINFO':
   try:
-   name=(qv(q,'QUERY_LAYERS') or qv(q,'LAYERS')).split(',')[0];layer=get_layer(name);cql_filter=qv(q,'CQL_FILTER','')
+   name=(qv(q,'QUERY_LAYERS') or qv(q,'LAYERS')).split(',')[0];layer=PYTORCH_ROUTER.resolve_dimension(get_layer(name),q);cql_filter=qv(q,'CQL_FILTER','')
    if cql_filter and layer['type']!='raster':layer={**layer,'_cql_filter':cql_filter}
    bounds=wms_bbox(q);width=int(qv(q,'WIDTH'));height=int(qv(q,'HEIGHT'))
    column=int(qv(q,'I',qv(q,'X')));row=int(qv(q,'J',qv(q,'Y')))
@@ -545,7 +547,7 @@ async def wcs(r:Request):
   return JSONResponse(describe_raster(l,BASE))
  if op=='GETCOVERAGE':
   try:
-   l=get_layer(qv(q,'COVERAGEID')); src=BASE/l['path'];
+   l=PYTORCH_ROUTER.resolve_dimension(get_layer(qv(q,'COVERAGEID')),q); src=BASE/l['path'];
    if not qv(q,'BBOX'): return FileResponse(src,media_type='image/tiff',filename=f'{l["name"]}.tif')
    b=bb(qv(q,'BBOX'));w=int(qv(q,'WIDTH','512'));h=int(qv(q,'HEIGHT','512'));crs=qv(q,'CRS',l['crs']);out=RESULTS/f'wcs_{uuid.uuid4().hex}.tif'
    create_coverage(l,b,crs,w,h,out,BASE)
@@ -596,7 +598,8 @@ async def wps(r:Request):
 
 @app.get('/api/postgis/connections')
 def postgis_connections():
- return {'connections':POSTGIS_CONNECTIONS.list()}
+ try:return {'connections':POSTGIS_CONNECTIONS.list()}
+ except RuntimeError as error:raise HTTPException(503,str(error))
 
 @app.post('/api/postgis/connections',status_code=201)
 def create_postgis_connection(data:PostgisConnectionInput):
@@ -769,8 +772,8 @@ label{display:block;font-size:12px;font-weight:700;color:#475467}input,select,te
 .actions button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:650px){.grid{grid-template-columns:1fr}.full{grid-column:auto}.top{padding:18px 20px}main{padding:0 12px}}
 </style></head><body><header class="top"><div><h1 id="adminTitle">레이어 목록 관리</h1></div><div class="topTools"><button class="langBtn" id="adminKo" onclick="setUiLanguage('ko')">KO</button><button class="langBtn" id="adminEn" onclick="setUiLanguage('en')">EN</button><form action="/admin/logout" method="post"><button class="logout" id="logoutButton">로그아웃</button></form></div></header>
-<main><div class="bar"><span class="count" id="count">불러오는 중…</span><div><button class="btn ghost" onclick="openPostgisConnections()">PostGIS 연결</button> <button class="btn ghost" onclick="openWpsEditor()">WPS Python</button> <button class="btn ghost" id="wpsButton" onclick="openWps()">WPS 작업</button> <button class="btn ghost" id="transformButton" onclick="openTransform()">좌표 변환</button> <button class="btn primary" id="addLayerButton" onclick="openForm()">+ 레이어 추가</button></div></div>
-<div class="card"><table><thead><tr><th id="thStatus">상태</th><th id="thName">이름 / 제목</th><th id="thType">형식</th><th id="thSource">소스</th><th id="thCrs">좌표계</th><th id="thStyle">스타일</th><th id="thManage">관리</th></tr></thead><tbody id="rows"></tbody></table></div></main>
+<main><div class="bar"><span class="count" id="count">불러오는 중…</span><div><button class="btn ghost" onclick="openPostgisConnections()">PostGIS 연결</button> <a class="btn ghost" href="/admin/layers/pytorch">AI 모델</a> <button class="btn ghost" onclick="openWpsEditor()">WPS Python</button> <button class="btn ghost" id="wpsButton" onclick="openWps()">WPS 작업</button> <button class="btn ghost" id="transformButton" onclick="openTransform()">좌표 변환</button> <button class="btn primary" id="addLayerButton" onclick="openForm()">+ 레이어 추가</button></div></div>
+<p id="connectionWarning" role="status" style="color:#b45309"></p><div class="card"><table><thead><tr><th id="thStatus">상태</th><th id="thName">이름 / 제목</th><th id="thType">형식</th><th id="thSource">소스</th><th id="thCrs">좌표계</th><th id="thStyle">스타일</th><th id="thManage">관리</th></tr></thead><tbody id="rows"></tbody></table></div></main>
 <dialog id="dialog"><form class="modal" id="form"><h2 id="formTitle">레이어 추가</h2><div class="grid">
 <label>레이어 이름 *<input name="name" required pattern="[A-Za-z0-9_.-]+"></label><label>표시 제목 *<input name="title" required></label>
 <label>형식 *<select name="type" onchange="typeChanged()"><option value="raster">Raster / GeoTIFF</option><option value="shp">Shapefile</option><option value="dxf">DXF</option><option value="gpkg">GeoPackage</option><option value="postgis">PostGIS</option></select></label>
@@ -802,7 +805,17 @@ const t=key=>uiMessages[uiLang][key]||key;
 function setUiLanguage(lang){uiLang=lang in uiMessages?lang:'ko';localStorage.setItem('neunggureongi_language',uiLang);document.documentElement.lang=uiLang;const ids={adminTitle:'title',logoutButton:'logout',addLayerButton:'add',wpsButton:'wps',transformButton:'transform',thStatus:'status',thName:'name',thType:'type',thSource:'source',thCrs:'crs',thStyle:'style',thManage:'manage',cancelButton:'cancel',saveButton:'save'};for(const [id,key] of Object.entries(ids)){const element=document.getElementById(id);if(element)element.textContent=t(key)}document.getElementById('adminKo').classList.toggle('active',uiLang==='ko');document.getElementById('adminEn').classList.toggle('active',uiLang==='en');render()}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function source(l){return l.type==='postgis'?`${l.schema||'public'}.${l.table||''}`:l.type==='gpkg'?`${l.path||'-'}${l.table?' # '+l.table:''}`:(l.path||'-')}
-async function load(){const [layerResponse,connectionResponse]=await Promise.all([fetch('/api/layers'),fetch('/api/postgis/connections')]);layers=(await layerResponse.json()).layers;postgisConnections=(await connectionResponse.json()).connections||[];updateLayerConnections();render()}
+async function load(){
+ const layerResponse=await fetch('/api/layers');
+ if(layerResponse.status===401){location.href='/admin/login';return}
+ if(!layerResponse.ok)throw new Error('??? ?? ?? ??');
+ const layerData=await layerResponse.json();
+ if(!Array.isArray(layerData.layers))throw new Error('??? ?? ?? ??');
+ layers=layerData.layers;render();
+ try{const response=await fetch('/api/postgis/connections');const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'?? ?? ?? ??');postgisConnections=data.connections||[];document.querySelector('#connectionWarning').textContent=''}
+ catch(error){postgisConnections=[];document.querySelector('#connectionWarning').textContent='PostGIS ?? ??? ???? ?????. ?? ???? ??? ? ????. '+error.message}
+ updateLayerConnections();
+}
 function updateLayerConnections(){document.querySelector('#layerConnection').innerHTML='<option value="">기본 연결</option>'+postgisConnections.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} (${esc(item.host)}:${esc(item.port)})</option>`).join('')}
 async function loadPostgisTables(){if(form.type.value!=='postgis')return;const state=document.querySelector('#postgisTableState'),connectionId=document.querySelector('#layerConnection').value,params=new URLSearchParams();if(connectionId)params.set('connection_id',connectionId);state.textContent='Geometry 테이블 조회 중…';postgisTables=[];document.querySelector('#postgisTableOptions').innerHTML='';try{const response=await fetch('/api/postgis/tables'+(params.size?'?'+params:'')),data=await response.json();if(!response.ok)throw new Error(data.error||data.detail||'테이블 조회 실패');postgisTables=data.tables||[];document.querySelector('#postgisTableOptions').innerHTML=postgisTables.map(item=>`<option value="${esc(item.schema+'.'+item.table)}">${esc(item.type||'Geometry')} · EPSG:${esc(item.srid)}</option>`).join('');state.textContent=`Geometry 테이블 ${postgisTables.length}개`;selectPostgisTable()}catch(error){state.textContent='조회 실패 · '+error.message}}
 function selectPostgisTable(){if(form.type.value!=='postgis')return;const entered=form.table.value.trim(),qualified=entered.includes('.')?entered:`${form.schema.value||'public'}.${entered}`,item=postgisTables.find(table=>`${table.schema}.${table.table}`===qualified);if(!item)return;form.schema.value=item.schema;form.table.value=item.table;form.geometry_column.value=item.geometry_column||'geom';if(item.srid)form.crs.value='EPSG:'+item.srid;document.querySelector('#postgisTableState').textContent=`${item.type||'Geometry'} · EPSG:${item.srid||'-'} · ${item.geometry_column||'geom'}`}
@@ -872,6 +885,10 @@ async function identifyAt(event){if(!activePreview||!['WMS','WMS_TILED'].include
 previewDialog.addEventListener('close',()=>{activePreview=null;previewRequestSeq++;if(previewRefreshTimer)clearTimeout(previewRefreshTimer);clearPreviewLayers();if(previewMbr&&map){map.removeLayer(previewMbr);previewMbr=null}});
 setUiLanguage(uiLang);load().catch(()=>document.querySelector('#count').textContent=uiLang==='ko'?'목록을 불러오지 못했습니다.':'Could not load layers.');
 </script></body></html>""")
+
+from pytorch_service import create_router as create_pytorch_router
+PYTORCH_ROUTER=create_pytorch_router(BASE,CONFIG,get_layer,read_layer_rows,write_layer_rows,layer_to_row,_LAYER_LOCK)
+app.include_router(PYTORCH_ROUTER)
 
 if __name__=='__main__':
  import uvicorn

@@ -1,0 +1,5 @@
+name,title,type,path,crs,connection_id,schema,table,geometry_column,columns,stroke,fill,fill_opacity,max_records,sld_path,enabled
+sample_dem,Sample DEM,raster,data/sample_dem.tif,EPSG:5186,,,,,,#0055cc,#66aaff,0.25,5000,,true
+sample_area,Sample Area,shp,data/sample_area.shp,EPSG:5186,,,,,,#0055cc,#66aaff,0.25,5000,,true
+sample_cad,Sample CAD DXF,dxf,data/sample_cad.dxf,EPSG:5186,,,,,,#cc5500,#ffaa66,0.15,5000,,true
+postgis_sample,PostGIS Sample Area,postgis,,EPSG:5186,,public,sample_area,geom,,#008844,#66cc99,0.25,5000,,true

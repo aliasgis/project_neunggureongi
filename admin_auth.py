@@ -64,6 +64,12 @@ class AdminAuth:
 
     def reset_credentials(self, username: str, password: str) -> Path | None:
         """Rotate the encryption key and replace credentials, preserving a backup."""
+        # PostGIS passwords share the admin encryption key. Decrypt before
+        # rotating it, then re-encrypt with the new key after credentials save.
+        connections_path = self.credentials_path.parent / "postgis_connections.bin"
+        connections_payload = None
+        if connections_path.exists():
+            connections_payload = Fernet(self._key()).decrypt(connections_path.read_bytes())
         backup_directory = None
         if self.key_path.exists() or self.credentials_path.exists():
             timestamp = time.strftime("%Y%m%d_%H%M%S")
@@ -80,6 +86,11 @@ class AdminAuth:
                 )
         try:
             self.set_credentials(username, password)
+            if connections_payload is not None:
+                encrypted = Fernet(self._key()).encrypt(connections_payload)
+                temporary = connections_path.with_suffix(".bin.tmp")
+                temporary.write_bytes(encrypted)
+                temporary.replace(connections_path)
         except Exception:
             if backup_directory:
                 backup_key = backup_directory / "admin.key"

@@ -1,0 +1,207 @@
+﻿<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI 모델 → WMS</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,"Noto Sans KR",sans-serif;background:#f3f5f8;color:#172033;max-width:740px;margin:32px auto;padding:16px}
+a{color:#2454bc}h1{margin:12px 0 4px;font-size:24px}.lead{margin:0 0 20px;color:#647086}code{font-size:12px;background:#f1f3f7;padding:1px 4px;border-radius:4px}
+form{background:white;padding:8px 24px 24px;border-radius:12px;box-shadow:0 1px 3px #0001}
+.step{display:flex;gap:14px;padding:18px 0;border-bottom:1px solid #eef1f5}
+.num{flex:none;width:28px;height:28px;border-radius:50%;background:#2762e9;color:white;display:grid;place-items:center;font-weight:700;font-size:14px}
+.body{flex:1;min-width:0}.body>b{display:block;margin:3px 0 10px}
+label{display:block;margin:10px 0 0;font-size:13px;font-weight:600}
+input,select,textarea{display:block;width:100%;padding:10px;margin-top:6px;border:1px solid #ccd3df;border-radius:6px;font:inherit;font-weight:400}
+textarea{font-family:Consolas,monospace;font-size:13px;resize:vertical}
+.drop{border:2px dashed #ccd3df;border-radius:8px;padding:14px;background:#fafbfd}.drop input{border:0;padding:0;margin:0;background:none}
+.alt{margin-top:8px;font-size:13px;color:#647086}.alt select{margin-top:4px;font-size:13px;padding:8px}
+small,.hint{display:block;color:#647086;font-size:12px;margin-top:6px;font-weight:400;white-space:pre-wrap}.picked{color:#145a32;font-weight:600}.warn{color:#9a5b00;font-weight:600}
+.chosen{list-style:none;margin:8px 0 0;padding:0}.chosen li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 10px;margin-top:6px;border:1px solid #cfe3d6;background:#f3faf5;border-radius:6px;font-size:13px}
+.chosen li.file{border-color:#f0dcb4;background:#fdf8ef}.chosen button{width:auto;margin:0;padding:2px 8px;background:none;color:#8a94a6;font-size:16px}
+.sub{margin-top:14px;padding:12px 14px;border:1px solid #e3e7ee;border-radius:8px}.sub>b{font-size:13px}
+details{margin-top:18px;border:1px solid #e3e7ee;border-radius:8px;padding:0 14px}summary{cursor:pointer;padding:12px 0;font-weight:600;color:#475467}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+button{width:100%;margin-top:20px;padding:14px;background:#2762e9;color:white;border:0;border-radius:8px;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+#status{margin-top:14px;padding:14px;border-radius:8px;display:none;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+#status.info{display:block;background:#eef3fd}#status.ok{display:block;background:#ebf8ef;color:#145a32}#status.err{display:block;background:#fff0f1;color:#b4232d}
+#status input{font-family:Consolas,monospace;font-size:12px;background:white;color:#172033}
+.dyn{margin-top:14px;padding:12px 14px;border:1px solid #dfe6f5;border-radius:8px;background:#f7f9fe}
+label.check{display:flex;gap:8px;align-items:center;margin:0}label.check input{display:inline;width:auto;margin:0}
+#dynBox{margin-top:8px}
+</style>
+<a href="/admin/layers">← 레이어 관리</a>
+<h1>AI 모델 → WMS</h1>
+<p class="lead">모델 파일과 입력 데이터를 올리고 파라미터를 입력하면, 결과가 WMS 레이어로 서비스됩니다.</p>
+<form id="form" novalidate>
+
+<div class="step"><div class="num">1</div><div class="body"><b>모델</b>
+<div class="drop"><input id="file" type="file" multiple></div>
+<ul class="chosen" id="chosen"></ul>
+<div class="alt" id="modelAlt" hidden>또는 이전에 올린 모델 추가<select id="model"><option value="">— 선택 —</option></select></div>
+<small id="modelInfo">모델 파일을 하나 이상 올리세요. 형식은 상관없습니다 (.pt .pth .ckpt .onnx .pkl …).</small>
+
+<div class="sub"><b>처리 코드 (.py) — 선택</b>
+<div class="drop" style="margin-top:8px"><input id="code" type="file" accept=".py"></div>
+<div class="alt" id="codeAlt" hidden>또는 이전에 올린 처리 코드<select id="adapter"><option value="">— 사용 안 함 —</option></select></div>
+<small id="codeInfo">TorchScript 모델이나 uhi_web 체크포인트는 처리 코드 없이 바로 실행됩니다.
+그 밖의 모델(state_dict, ONNX, scikit-learn, 전처리가 필요한 모델 등)은 모델을 불러와 추론하는 run() 함수를 .py로 올리세요. <a href="/api/pytorch/adapter-template">템플릿 받기</a> · <a href="/api/pytorch/adapter-template?name=uhi">UHI 예제</a></small>
+</div>
+</div></div>
+
+<div class="step"><div class="num">2</div><div class="body"><b>입력 데이터</b>
+<div class="drop"><input id="inputFile" type="file" accept=".tif,.tiff"></div>
+<div class="alt" id="layerAlt" hidden>또는 등록된 래스터 레이어 사용<select id="source"><option value="">— 선택 안 함 —</option></select></div>
+<small id="inputInfo">GeoTIFF (.tif). 결과 지도는 입력과 같은 범위·좌표계로 만들어집니다.</small>
+</div></div>
+
+<div class="step"><div class="num">3</div><div class="body"><b>모델 파라미터</b>
+<textarea id="parameters" rows="4" placeholder='{"year": 2030}'></textarea>
+<small>모델(또는 처리 코드)에 넘길 값을 JSON으로 입력하세요. 없으면 비워 두세요.</small>
+<div class="dyn">
+<label class="check"><input type="checkbox" id="dynamic"> 응용 서비스에서 파라미터를 바꿔 호출할 수 있게 (동적 레이어)</label>
+<small>켜면 위 값은 기본값이 되고, WMS 요청 때 값을 바꿔 부를 수 있습니다. 처음 요청한 값만 계산하고 이후에는 캐시를 씁니다.</small>
+<div id="dynBox" hidden>
+<small id="dynAuto" class="picked" hidden></small>
+<div id="dynManual" class="grid" hidden>
+<label>바꿀 파라미터 이름<input id="dimParam" placeholder="year"></label>
+<label>허용 값<input id="dimValues" placeholder="2020-2040 또는 0.1, 0.5, 0.9"></label>
+</div>
+<small id="dynCall"></small>
+<label class="check" style="margin-top:8px"><input type="checkbox" id="precompute" checked> 등록 후 모든 값을 백그라운드에서 미리 계산 (응용 서비스 첫 호출도 즉시 응답)</label>
+</div>
+</div>
+</div></div>
+
+<details><summary>고급 설정 (보통은 그대로 두세요)</summary>
+<div class="grid">
+<label>WMS 레이어 이름<input id="name"><span class="hint">영문 시작, 영문·숫자·_ . -</span></label>
+<label>표시 제목<input id="title" placeholder="비우면 레이어 이름"></label>
+</div>
+<p class="hint" style="margin:14px 0 0;font-weight:600">아래는 처리 코드 없이 TorchScript 모델을 바로 실행할 때만 적용됩니다.</p>
+<div class="grid">
+<label>결과 종류<select id="mode"><option value="bands">값 그대로 (회귀·확률)</option><option value="argmax">클래스 지도 (분류)</option></select></label>
+<label>사용할 밴드<input id="bands" placeholder="비우면 전체 밴드"><span class="hint">예: 1, 2, 3</span></label>
+<label>입력 배율<input id="scale" type="number" step="any" value="1"><span class="hint">입력 × 배율 + 오프셋</span></label>
+<label>입력 오프셋<input id="offset" type="number" step="any" value="0"></label>
+<label>출력 키<input id="key" placeholder="출력이 dict일 때"></label>
+<label>출력 순번<input id="index" type="number" min="0" placeholder="출력이 tuple일 때"></label>
+</div>
+<p class="hint" style="margin-bottom:14px">입력 tensor 모양은 [1, 밴드수, 높이, 너비]이며, 출력은 [H,W], [C,H,W], [1,C,H,W] 중 하나여야 합니다.</p>
+</details>
+
+<button id="submit">WMS로 서비스하기</button>
+<div id="status" role="status"></div>
+</form>
+<script>
+const $=id=>document.getElementById(id);
+function show(kind,text){const s=$('status');s.className=kind;s.textContent=text;return s}
+async function api(url,options){const r=await fetch(url,options);let d={};try{d=await r.json()}catch{}if(r.status===401){location.href='/admin/login';throw Error('로그인이 필요합니다.')}if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:(d.error||JSON.stringify(d.detail||d)));return d}
+function defaultName(){const d=new Date(),p=n=>String(n).padStart(2,'0');return 'pred_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+function bandList(){const t=$('bands').value.replace(/[\[\]\s]/g,'');if(!t)return [];const b=t.split(',').filter(Boolean).map(Number);if(b.some(v=>!Number.isInteger(v)||v<1))throw Error('사용할 밴드는 1 이상의 숫자를 쉼표로 구분해 입력하세요. 예: 1, 2, 3');return b}
+
+const models={},adapters={};let chosen=[],uploadedInput=null;
+function uhiRange(x){const [a,b]=x.train_years&&x.train_years.length?x.train_years:[null,null];if(a==null)return '최대 '+x.H_max+'년';return x.direction>0?(b+1)+'–'+(b+x.H_max):(a-x.H_max)+'–'+(a-1)}
+function kindLabel(x){if(x.kind==='uhi_extrapnet')return 'UHI '+(x.direction>0?'미래':'과거')+' 예측 모델 · '+uhiRange(x)+'년';if(x.kind==='torchscript')return 'TorchScript — 바로 실행';return '일반 모델 파일 — 처리 코드에서 사용'}
+function adapterId(){return $('adapter').value}
+function mode(){const xs=chosen.map(id=>models[id]);
+ if(adapterId())return 'adapter';
+ if(!xs.length)return 'none';
+ if(xs.every(x=>x.kind==='uhi_extrapnet'))return 'uhi';
+ if(xs.some(x=>x.kind==='file'))return 'needs_code';
+ if(xs.length===1&&xs[0].kind==='torchscript')return 'torchscript';
+ return 'multi_ts'}
+function prefill(obj){if(obj&&Object.keys(obj).length&&!$('parameters').value.trim())$('parameters').value=JSON.stringify(obj)}
+function render(){
+ const ul=$('chosen');ul.innerHTML='';
+ for(const id of chosen){const x=models[id],li=document.createElement('li');if(x.kind==='file')li.className='file';
+  li.innerHTML='<span></span><button type="button" title="빼기">×</button>';li.firstChild.textContent='✓ '+x.filename+' — '+kindLabel(x);
+  li.lastChild.onclick=()=>{chosen=chosen.filter(v=>v!==id);render()};ul.appendChild(li)}
+ const m=mode(),info=$('modelInfo');info.className='hint';
+ const messages={none:'모델 파일을 하나 이상 올리세요. 형식은 상관없습니다 (.pt .pth .ckpt .onnx .pkl …).',
+  uhi:'UHI 모델 — 입력: uhi_web의 input.tif 같은 연도별 UHI/NDVI/NDBI GeoTIFF · 결과: 6밴드 (예측 + 불확실성)'+(chosen.length>1?'\n미래·과거 모델을 함께 쓰므로 양쪽 연도를 모두 서비스합니다.':''),
+  torchscript:'TorchScript 모델 — 입력 래스터를 그대로 모델에 넣어 실행합니다.',
+  needs_code:'⚠ TorchScript가 아닌 모델 파일이 있습니다. 아래에 처리 코드(.py)를 올려 주세요.',
+  multi_ts:'⚠ 모델을 여러 개 함께 쓰려면 처리 코드(.py)가 필요합니다.',
+  adapter:'처리 코드가 모델 파일 '+chosen.length+'개를 사용합니다 (model_paths).'};
+ info.textContent=messages[m];if(m==='needs_code'||m==='multi_ts')info.className='hint warn';
+ const builtin=chosen.length&&chosen.every(id=>['uhi_extrapnet','torchscript'].includes(models[id].kind));
+ if(m==='adapter'&&builtin){info.className='hint warn';
+  info.textContent='⚠ 선택한 모델은 처리 코드 없이 바로 실행됩니다. 처리 코드를 쓰면 그 코드가 이 모델 형식을 직접 읽어야 합니다'+
+   (chosen.some(id=>models[id].kind==='uhi_extrapnet')?' (UHI 모델은 ‘UHI 예제’ 처리 코드를 쓰거나, 처리 코드를 “사용 안 함”으로 두세요).':'.')}
+ if(m==='uhi'){const x=models[chosen[0]],[a,b]=x.train_years||[];prefill({year:a==null?2030:(x.direction>0?b+5:a-10)})}
+ if(m==='adapter')prefill((adapters[adapterId()]||{}).parameters);
+ syncDynamic()}
+function syncDynamic(){const m=mode(),on=$('dynamic').checked,a=adapters[adapterId()];
+ $('dynBox').hidden=!on;
+ const auto=m==='uhi'||(m==='adapter'&&a&&a.has_dimension);
+ $('dynAuto').hidden=!auto;$('dynManual').hidden=auto;
+ if(m==='uhi'){const ranges=chosen.map(id=>models[id]).map(x=>(x.direction>0?'미래 ':'과거 ')+uhiRange(x)).join(', ');
+  $('dynAuto').textContent='제공 연도는 모델이 정합니다: '+ranges+'년 + 관측 연도(입력 데이터 그대로)';$('dynCall').textContent='WMS 호출 예: …&LAYERS=이름&TIME=2033'}
+ else if(auto){$('dynAuto').textContent='허용 값은 처리 코드의 dimension()이 정합니다.';$('dynCall').textContent='WMS 호출: 파라미터가 year면 …&TIME=값, 그 밖에는 …&DIM_<이름>=값'}
+ else $('dynCall').textContent='WMS 호출: 파라미터 이름이 year면 …&TIME=값, 그 밖에는 …&DIM_<이름>=값 (예: DIM_THRESHOLD=0.5)'}
+function addModel(x){models[x.id]=x;$('model').add(new Option(x.filename+' — '+kindLabel(x),x.id));$('modelAlt').hidden=false}
+function addAdapter(x){adapters[x.id]=x;$('adapter').add(new Option((x.title?x.title+' — ':'')+x.filename,x.id));$('codeAlt').hidden=false}
+function describeAdapter(){const a=adapters[adapterId()],el=$('codeInfo');
+ if(!a){el.className='hint';el.innerHTML='';el.append('TorchScript 모델이나 uhi_web 체크포인트는 처리 코드 없이 바로 실행됩니다.\n그 밖의 모델(state_dict, ONNX, scikit-learn, 전처리가 필요한 모델 등)은 모델을 불러와 추론하는 run() 함수를 .py로 올리세요. ');
+  const l=document.createElement('a');l.href='/api/pytorch/adapter-template';l.textContent='템플릿 받기';el.append(l,' · ');
+  const u=document.createElement('a');u.href='/api/pytorch/adapter-template?name=uhi';u.textContent='UHI 예제';el.append(u);return}
+ el.className='hint picked';el.textContent='✓ '+(a.title||a.filename)+(a.description?' — '+a.description:'')+
+  (Object.keys(a.parameters||{}).length?'\n  기본 파라미터: '+JSON.stringify(a.parameters):'')+(a.has_dimension?'\n  동적 레이어 값 범위: 코드에서 정함 (dimension)':'')}
+
+async function load(){
+ try{const [m,ad,l]=await Promise.all([api('/api/pytorch/models'),api('/api/pytorch/adapters'),api('/api/layers')]);
+  for(const x of m.models)addModel(x);$('modelAlt').hidden=!m.models.length;
+  for(const x of ad.adapters)addAdapter(x);$('codeAlt').hidden=!ad.adapters.length;
+  const rasters=l.layers.filter(x=>x.type==='raster'&&x.enabled);
+  for(const x of rasters)$('source').add(new Option(x.title||x.name,x.name));$('layerAlt').hidden=!rasters.length;
+ }catch(e){show('err',e.message)}
+ render();
+}
+$('file').onchange=async()=>{const files=[...$('file').files];if(!files.length)return;const el=$('modelInfo');
+ try{for(const f of files){el.className='hint';el.textContent=f.name+' 올리고 확인하는 중…';
+   const m=await api('/api/pytorch/models?filename='+encodeURIComponent(f.name),{method:'POST',body:f});addModel(m);chosen.push(m.id)}
+  if(chosen.some(id=>models[id].kind==='uhi_extrapnet'))$('dynamic').checked=true}
+ catch(e){show('err','1단계: '+e.message)}finally{$('file').value='';render()}};
+$('model').onchange=()=>{const id=$('model').value;if(id&&!chosen.includes(id))chosen.push(id);$('model').value='';render()};
+$('code').onchange=async()=>{const f=$('code').files[0];if(!f)return;const el=$('codeInfo');el.className='hint';el.textContent='처리 코드 불러오는 중…';
+ try{const a=await api('/api/pytorch/adapters?filename='+encodeURIComponent(f.name),{method:'POST',body:f});addAdapter(a);$('adapter').value=a.id}
+ catch(e){$('adapter').value='';show('err','처리 코드: '+e.message)}finally{$('code').value='';describeAdapter();render()}};
+$('adapter').onchange=()=>{describeAdapter();render()};
+$('dynamic').onchange=syncDynamic;
+$('inputFile').onchange=()=>{uploadedInput=null;if($('inputFile').files.length)$('source').value='';$('inputInfo').className='hint';$('inputInfo').textContent='GeoTIFF (.tif). 결과 지도는 입력과 같은 범위·좌표계로 만들어집니다.'};
+$('source').onchange=()=>{if($('source').value){$('inputFile').value='';uploadedInput=null}};
+
+$('form').onsubmit=async e=>{e.preventDefault();$('submit').disabled=true;
+ try{
+  const m=mode(),inputFile=$('inputFile').files[0];
+  if(m==='none')throw Error('1단계: 모델 파일을 올리거나 처리 코드를 선택하세요.');
+  if(m==='needs_code'||m==='multi_ts')throw Error('1단계: '+$('modelInfo').textContent.replace('⚠ ',''));
+  if(m!=='adapter'&&!inputFile&&!$('source').value)throw Error('2단계: 입력 데이터(GeoTIFF)를 올려 주세요.');
+  let parameters={};const pt=$('parameters').value.trim();
+  if(pt){try{parameters=JSON.parse(pt)}catch{throw Error('3단계: 파라미터가 올바른 JSON이 아닙니다.\n예: {"year": 2030, "threshold": 0.5}\n(키는 큰따옴표로 감싸야 합니다)')}
+   if(typeof parameters!=='object'||Array.isArray(parameters)||parameters===null)throw Error('3단계: 파라미터는 { } 형태의 JSON 객체여야 합니다.')}
+  const name=$('name').value.trim()||defaultName();
+  if(!/^[A-Za-z][A-Za-z0-9_.-]{0,79}$/.test(name))throw Error('WMS 레이어 이름은 영문으로 시작하고 영문·숫자·_ . - 만 사용할 수 있습니다.');
+  const bands=bandList();
+  let inputId='';
+  if(inputFile){if(!uploadedInput){show('info','입력 데이터 올리는 중…');uploadedInput=await api('/api/pytorch/inputs?filename='+encodeURIComponent(inputFile.name),{method:'POST',body:inputFile});
+    $('inputInfo').className='hint picked';$('inputInfo').textContent='✓ '+inputFile.name+' — '+uploadedInput.bands+'밴드, '+uploadedInput.width+'×'+uploadedInput.height+', '+uploadedInput.crs}
+   inputId=uploadedInput.id}
+  show('info','모델 실행 중… (CPU 실행이라 큰 데이터는 시간이 걸릴 수 있습니다)');
+  const dynamic=$('dynamic').checked;
+  const d=await api('/api/pytorch/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+   model_id:chosen[0]||'',extra_model_ids:chosen.slice(1),adapter_id:adapterId(),
+   name,title:$('title').value.trim(),input_file:inputId,input_layer:inputId?'':$('source').value,bands,
+   scale:Number($('scale').value||1),offset:Number($('offset').value||0),parameters,
+   output_key:$('key').value.trim(),output_index:$('index').value===''?null:Number($('index').value),output_mode:$('mode').value,
+   dynamic,dimension_param:$('dimParam').value.trim(),dimension_values:$('dimValues').value.trim(),
+   precompute:dynamic&&$('precompute').checked})});
+  const dim=d.dimension;
+  const s=show('ok','완료! WMS 레이어 "'+d.layer.name+'"로 서비스 중입니다.\n'+(dim?'동적 레이어: '+dim.wms_param+' = '+dim.extent+'  (기본값 '+dim.default+')\n':''));
+  s.insertAdjacentHTML('beforeend','<a target="_blank" rel="noopener"></a> · <a href="/admin/layers">레이어 관리</a><label>WMS 주소 (QGIS 등에 입력)<input readonly></label>'+(dim?'<label>응용 서비스 호출 예 (값만 바꿔서 호출)<input readonly></label>':''));
+  const a=s.querySelector('a');a.href=d.getmap_url;a.textContent='결과 지도 보기';
+  const inputs=s.querySelectorAll('input');inputs[0].value=location.origin+'/wms';
+  if(dim)inputs[1].value=location.origin+d.getmap_url;
+  inputs.forEach(i=>i.onclick=()=>i.select());
+  if(dim&&d.precompute){s.insertAdjacentHTML('beforeend','<small class="pre"></small>');const p=s.querySelector('.pre');
+   const tick=async()=>{try{const x=await api('/api/pytorch/dynamic/'+encodeURIComponent(d.layer.name));p.textContent='미리 계산: '+x.computed+' / '+x.total+(x.computed<x.total?' (백그라운드 진행 중, 이 창을 닫아도 계속됩니다)':' 완료');if(x.computed<x.total)setTimeout(tick,5000)}catch{}};tick()}
+  $('name').value='';
+ }catch(e){show('err',e.message)}finally{$('submit').disabled=false}};
+load();
+</script></html>
